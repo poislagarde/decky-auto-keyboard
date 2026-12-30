@@ -1,0 +1,4 @@
+# Debian 13 has Qt 6.8, the oldest Qt the module should load in. See "Qt versions" in the README.
+FROM docker.io/library/debian:trixie
+RUN apt-get -qq update && apt-get -qq install -y --no-install-recommends \
+    gcc g++ libc6-dev pkg-config libgtk-3-dev libxi-dev qt6-base-dev qt6-base-private-dev >/dev/null 2>&1

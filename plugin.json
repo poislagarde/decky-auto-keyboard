@@ -1,0 +1,11 @@
+{
+  "name": "Auto Keyboard",
+  "author": "poislagarde",
+  "flags": [],
+  "api_version": 1,
+  "publish": {
+    "tags": ["keyboard", "browser", "flatpak"],
+    "description": "Opens the Steam keyboard when you tap or click a text field in browsers and other apps.",
+    "image": ""
+  }
+}
