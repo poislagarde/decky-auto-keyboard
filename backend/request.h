@@ -1,5 +1,6 @@
 /* Requests from the input modules to the Decky plugin: lines written to a FIFO.
- *   open|move <Steam app id> <x> <y> <width> <height> <screen width> <screen height> <click age>
+ *   open|move|close <Steam app id> <x> <y> <width> <height> <screen width> <screen height> <click age>
+ * For close, only the app id matters.
  * The click age is how long ago the mouse button went down, in milliseconds, or NO_CLICK. */
 #pragma once
 #ifndef _GNU_SOURCE
@@ -39,6 +40,9 @@ static int path_from_module(char *path, size_t size, const char *name)
   int folder = slash ? (int)(slash - info.dli_fname) : 0;
   return snprintf(path, size, "%.*s/%s", folder, info.dli_fname, name) < (int)size;
 }
+
+/* A tap or another touch left no text field with the focus. */
+#define SEND_CLOSE(fifo) send_request(fifo, "close", 0, 0, 0, 0, 0, 0, NO_CLICK)
 
 /* fifo: its path relative to the folder this module was loaded from. */
 static void send_request(const char *fifo, const char *kind, int x, int y, int width, int height,

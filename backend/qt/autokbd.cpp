@@ -41,7 +41,7 @@ public:
     setObjectName(QStringLiteral("QComposeInputContext"));
     m_settle.setSingleShot(true);
     m_settle.setInterval(SETTLE_MS);
-    connect(&m_settle, &QTimer::timeout, this, &AutoKeyboardContext::tapped);
+    connect(&m_settle, &QTimer::timeout, this, &AutoKeyboardContext::touched);
     m_follow.setSingleShot(true);
     m_follow.setInterval(FOLLOW_MS);
     connect(&m_follow, &QTimer::timeout, this, &AutoKeyboardContext::follow);
@@ -95,7 +95,8 @@ public:
       case QEvent::TouchEnd:
         if (receiver->isWindowType() && m_down) {
           m_down = false;
-          if (m_since.elapsed() < TAP_MAX_MS) m_settle.start();
+          if (m_since.elapsed() >= TAP_MAX_MS) m_tap = false;
+          if (m_tap || m_opened) m_settle.start();
         }
         break;
       default:
@@ -117,26 +118,32 @@ private:
     m_window = static_cast<QWindow *>(window);
     m_at = at;
     m_widget = nullptr;
-    m_down = true;
+    m_down = m_tap = true;
     m_since.start();
     m_settle.stop();
   }
 
   void moved(QPointF to)
   {
-    if (m_down && (to - m_at).manhattanLength() > TapSlop) m_down = false;
+    if (m_down && (to - m_at).manhattanLength() > TapSlop) m_tap = false;
   }
 
-  void tapped()
+  void touched()
   {
-    if (!m_window || QGuiApplication::focusWindow() != m_window || !inputMethodAccepted()) return;
+    if (!m_window || QGuiApplication::focusWindow() != m_window) return;
+    if (!inputMethodAccepted()) {
+      if (m_opened) SEND_CLOSE("../../requests");
+      m_opened = false;
+      return;
+    }
+    if (!m_tap) return;
     // The arrows of these are part of the field, but aren't for typing.
     if (m_widget && (m_widget->inherits("QAbstractSpinBox") || m_widget->inherits("QComboBox"))) return;
     const int age = m_touch ? NO_CLICK : int(m_since.elapsed());
     const QRectF field = inputItemRectangle();
     if (!field.isEmpty() && !field.contains(m_at)) return; // it only kept the focus
     m_field = QGuiApplication::focusObject();
-    m_requested = true;
+    m_requested = m_opened = true;
     if (!field.isEmpty() && field.height() <= TallField) report("open", field, age);
     else if (const QRectF cursor = cursorRectangle(); cursor.height() > 0) report("open", cursor, age);
     else report("open", QRectF(m_at.x() - 1, m_at.y() - TAP_MARGIN, 2, 2 * TAP_MARGIN), age);
@@ -175,7 +182,10 @@ private:
   QPointer<QObject> m_field;  // the keyboard was requested for
   QPointF m_at;
   int m_reportedY = 0;
-  bool m_down = false, m_touch = false, m_requested = false;
+  bool m_down = false, m_touch = false;
+  bool m_tap = false;       // not a drag or a long press
+  bool m_requested = false; // the keyboard, for the field that has the focus
+  bool m_opened = false;    // for this or an earlier one, and it hasn't been closed from here
 };
 
 /* Checked here too because an app can move to a newer Qt while the plugin isn't looking. */

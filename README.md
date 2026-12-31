@@ -10,6 +10,8 @@ Steam keyboard when you tap or click a text field in web browsers and other apps
 - Enter closes it, as with Steam's own text fields.
 - Closing it with the trackpad doesn't click in the app or move the pointer: see
   [Closing the keyboard](#closing-the-keyboard).
+- While it's open, touches outside it go to the app instead of being ignored. This only works
+  if the plugin opened it: see [Touching the app](#touching-the-app).
 
 ## Apps
 
@@ -41,6 +43,8 @@ In Decky, turn on Settings → General → Developer mode. Then go to Settings �
 https://github.com/poislagarde/decky-auto-keyboard/releases/latest/download/decky-auto-keyboard.zip
 ```
 
+To update, install it again from the same URL and restart open apps.
+
 ## How it works
 
 In Gaming Mode, SteamOS tells apps to load an input module that opens the Steam keyboard
@@ -71,14 +75,29 @@ That causes two issues in the app, with or without this plugin. The plugin fixes
 
 - **Stray clicks.** The app receives the rest of the click, which can select text or click in
   the text field again. The plugin keeps the keyboard open until you release the trackpad
-  (`closeOnRelease` in `src/keyboard.ts`).
+  (`controlClosing` in `src/keyboard.ts`).
 - **A jumping pointer.** If your finger stays on the trackpad, its position can be taken for a
-  movement. The plugin hides the pointer until the jump is over, 0.15 to 0.35 seconds, and
+  movement. The plugin hides the pointer until the jump is over, 0.17 to 0.37 seconds, and
   puts it back where it was (`py_modules/pointer.py`).
 
 To detect when the keyboard is closing, the plugin uses `SetVirtualKeyboardHidden`,
 `vgp_onbuttondown` and `vgp_onbuttonup`, which are internal to Steam. They may change in the
 future, which would break these two fixes. The rest of the plugin should keep working.
+
+### Touching the app
+
+While the keyboard is open, Steam receives every touch, and ignores those outside the
+keyboard. The plugin passes those on to the app: taps, long presses, scrolling, dragging and
+several fingers. It repeats what your fingers do with a virtual touchscreen
+(`py_modules/touch.py`), and gives the app the input for a few hundredths of a second when a
+finger comes down.
+
+- The keyboard stays open, unless the touch leaves no text field with the focus.
+- This only works when the plugin opened the keyboard, not when you opened it with Steam + X.
+- It needs gamescope 3.16.18 or newer, which is part of SteamOS.
+
+The plugin does this with `STEAM_INPUT_FOCUS`, which Steam uses to tell gamescope who gets
+the input. If that changes in the future, touches outside the keyboard are ignored again.
 
 ### Qt versions
 

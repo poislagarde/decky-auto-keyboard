@@ -8,7 +8,8 @@
  *    key release, on top of the ones Chromium inserts on key press.
  *  - A field that focuses itself (page load, window switch) doesn't open the keyboard.
  *  - Tapping a field that already has focus opens it again.
- *  - It reports where the field is, so the keyboard can stay clear of it. */
+ *  - It reports where the field is, so the keyboard can stay clear of it.
+ *  - When a touch or click takes the focus from the field, it asks to close the keyboard. */
 #include "../request.h"
 #include <math.h>
 #include <gtk/gtk.h>
@@ -30,13 +31,16 @@ static GdkWindow *client_window; /* weak pointer; the caret is relative to it */
 static GdkRectangle caret;
 static gboolean have_caret;      /* since the last press */
 static gboolean requested;       /* the keyboard, for the field that has focus */
+static gboolean opened;          /* for this or an earlier field, and it hasn't been closed from here */
+static gboolean answered;        /* the last press doesn't open the keyboard, or not again */
 static int reported_y;
 static guint settle_timer, follow_timer;
-static gint64 last_press, down_at;
+static gint64 last_press;        /* a tap, or any click */
+static gint64 down_at, up_at;    /* any touch or click */
 static double down_x, down_y;    /* raw touch axes */
 static int tap_x, tap_y;         /* on the X screen */
 static gboolean moved;
-static gboolean held;            /* the mouse button is down */
+static gboolean held;            /* the mouse button or a finger is down */
 static gboolean touched;         /* the last press was a touch */
 static gboolean focus_changed;   /* since the last press */
 static int xi_opcode = -1;
@@ -64,11 +68,18 @@ static GdkRectangle caret_on_screen(void)
 static gboolean settled(gpointer data)
 {
   settle_timer = 0;
-  gint64 age = g_get_monotonic_time() - last_press;
-  if (!focused || !last_press || age >= PRESS_WINDOW_US) return G_SOURCE_REMOVE;
+  gint64 now = g_get_monotonic_time(), age = now - last_press;
   /* The keyboard takes the pointer away, and the app would never see the release. */
   if (held) return G_SOURCE_REMOVE;
-  last_press = 0; /* once per press: Chromium can refocus a field several times */
+  if (!focused) {
+    if (opened && up_at && now - up_at < PRESS_WINDOW_US) {
+      opened = FALSE;
+      SEND_CLOSE("requests");
+    }
+    return G_SOURCE_REMOVE;
+  }
+  if (answered || !last_press || age >= PRESS_WINDOW_US) return G_SOURCE_REMOVE;
+  answered = TRUE; /* once per press: Chromium can refocus a field several times */
   /* The tapped point is in the field for sure. The caret adds the line's height,
    * unless it's far away: then it's still the previous field's. */
   GdkRectangle r = { tap_x - 1, tap_y - TAP_MARGIN, 2, 2 * TAP_MARGIN };
@@ -76,7 +87,7 @@ static gboolean settled(gpointer data)
     GdkRectangle c = caret_on_screen();
     if (abs(c.y + c.height / 2 - tap_y) < 4 * TAP_MARGIN) gdk_rectangle_union(&r, &c, &r);
   }
-  requested = TRUE;
+  requested = opened = TRUE;
   report("open", r, touched ? NO_CLICK : (int)(age / 1000));
   return G_SOURCE_REMOVE;
 }
@@ -107,6 +118,7 @@ static void touch_position(XIRawEvent *ev, double *x, double *y)
 static void pressed(gint64 now, gboolean touch, int x, int y)
 {
   last_press = now;
+  answered = FALSE;
   held = !touch;
   touched = touch;
   focus_changed = FALSE;
@@ -141,12 +153,14 @@ static GdkFilterReturn on_xevent(GdkXEvent *gxev, GdkEvent *event, gpointer data
     case XI_RawButtonRelease:
       if (ev->detail == 1 && !(ev->flags & XIPointerEmulated)) {
         held = FALSE;
+        up_at = now;
         /* A field that got the focus with this press counts however long the press was. */
-        if (focused && (focus_changed || now - down_at < TAP_MAX_MS * 1000)) schedule();
+        if (!focus_changed && now - down_at >= TAP_MAX_MS * 1000) answered = TRUE;
+        if (focused || opened) schedule();
       }
       break;
     case XI_RawTouchBegin:
-      down_at = now; moved = FALSE; touch_position(ev, &down_x, &down_y);
+      down_at = now; moved = FALSE; held = TRUE; touch_position(ev, &down_x, &down_y);
       break;
     case XI_RawTouchUpdate: {
       double x = down_x, y = down_y;
@@ -155,10 +169,15 @@ static GdkFilterReturn on_xevent(GdkXEvent *gxev, GdkEvent *event, gpointer data
       break;
     }
     case XI_RawTouchEnd:
-      if (!moved && now - down_at < TAP_MAX_MS * 1000) {
+      held = FALSE;
+      up_at = now;
+      if (moved || now - down_at >= TAP_MAX_MS * 1000) {
+        answered = TRUE;
+        if (opened) schedule();
+      } else {
         pressed(now, TRUE, down_x / TOUCH_RANGE * DisplayWidth(c->display, screen),
                 down_y / TOUCH_RANGE * DisplayHeight(c->display, screen));
-        if (focused) schedule();
+        if (focused || opened) schedule();
       }
       break;
   }
@@ -192,10 +211,17 @@ static void focus_in(GtkIMContext *context)
   if (xi_opcode >= 0) schedule();
 }
 
+static void lose_focus(void)
+{
+  focused = NULL;
+  requested = FALSE;
+  if (opened) schedule(); /* unless another field gets it next */
+}
+
 static void focus_out(GtkIMContext *context)
 {
   DBG("focus out\n");
-  if (focused == context) { focused = NULL; requested = FALSE; }
+  if (focused == context) lose_focus();
   if (parent_class->focus_out) parent_class->focus_out(context);
 }
 
@@ -224,7 +250,7 @@ static void set_cursor_location(GtkIMContext *context, GdkRectangle *area)
 
 static void finalize(GObject *object)
 {
-  if (focused == (GtkIMContext *)object) { focused = NULL; requested = FALSE; }
+  if (focused == (GtkIMContext *)object) lose_focus();
   G_OBJECT_CLASS(parent_class)->finalize(object);
 }
 

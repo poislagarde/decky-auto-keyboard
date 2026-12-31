@@ -7,7 +7,7 @@ from typing import Callable
 
 # kind, Steam app id, the text field's x, y, width, height, the screen's width, height, and the
 # age of the click. backend/request.h explains them.
-REQUEST = re.compile(rb"(open|move) (\d{1,10})((?: -?\d{1,6}){7})")
+REQUEST = re.compile(rb"(open|move|close) (\d{1,10})((?: -?\d{1,6}){7})")
 
 
 def parse(line: bytes) -> tuple | None:

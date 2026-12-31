@@ -1,6 +1,6 @@
 {
   "name": "decky-auto-keyboard",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Opens the Steam keyboard when you tap or click a text field in browsers and other apps.",
   "type": "module",
   "scripts": {
